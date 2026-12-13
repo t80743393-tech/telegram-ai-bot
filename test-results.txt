@@ -1,0 +1,37 @@
+test_admin (test_project.Tests.test_admin) ... ok
+test_complaint (test_project.Tests.test_complaint) ... ok
+test_emoji (test_project.Tests.test_emoji) ... ok
+test_empty (test_project.Tests.test_empty) ... ok
+test_env_file_and_process_precedence (test_project.Tests.test_env_file_and_process_precedence) ... ok
+test_env_rejects_bad_line_without_exposing_secret (test_project.Tests.test_env_rejects_bad_line_without_exposing_secret) ... ok
+test_failed_forward (test_project.Tests.test_failed_forward) ... ok
+test_faq (test_project.Tests.test_faq) ... ok
+test_faq_links (test_project.Tests.test_faq_links) ... ok
+test_forward (test_project.Tests.test_forward) ... ok
+test_hackclub (test_project.Tests.test_hackclub) ... ok
+test_ignore_rules (test_project.Tests.test_ignore_rules) ... ok
+test_invalid_choice (test_project.Tests.test_invalid_choice) ... ok
+test_invalid_json (test_project.Tests.test_invalid_json) ... ok
+test_long (test_project.Tests.test_long) ... ok
+test_lunch_handoff (test_project.Tests.test_lunch_handoff) ... ok
+test_missing (test_project.Tests.test_missing) ... ok
+test_model_choice (test_project.Tests.test_model_choice) ... ok
+test_neuralgate (test_project.Tests.test_neuralgate) ... ok
+test_operator_reply_to_self (test_project.Tests.test_operator_reply_to_self) ... ok
+test_operator_reply_to_ticket (test_project.Tests.test_operator_reply_to_ticket) ... ok
+test_operator_self (test_project.Tests.test_operator_self) ... ok
+test_padding_cannot_bypass_length (test_project.Tests.test_padding_cannot_bypass_length) ... ok
+test_prompt (test_project.Tests.test_prompt) ... ok
+test_reply_permission (test_project.Tests.test_reply_permission) ... ok
+test_report (test_project.Tests.test_report) ... ok
+test_timeout (test_project.Tests.test_timeout) ... ok
+test_tone (test_project.Tests.test_tone) ... ok
+test_unknown_category (test_project.Tests.test_unknown_category) ... ok
+test_web_evidence (test_project.Tests.test_web_evidence) ... ok
+test_web_route (test_project.Tests.test_web_route) ... ok
+test_wrong_semantics (test_project.Tests.test_wrong_semantics) ... ok
+
+----------------------------------------------------------------------
+Ran 32 tests in 0.487s
+
+OK
