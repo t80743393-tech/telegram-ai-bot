@@ -39,18 +39,28 @@ class Knowledge:
         with path.open(encoding='utf-8-sig', newline='') as file:
             self.rows = list(csv.DictReader(file))
         self.exact = {normalize(row['вопрос']): row['ответ'] for row in self.rows}
+        if len(self.exact) != len(self.rows) or any(
+                not q or not a.strip() for q, a in self.exact.items()):
+            raise ValueError('Пустой ответ или пустой/повторный вопрос в CSV')
         self.index = [keywords(row['вопрос']) for row in self.rows]
         self.frequency = Counter(word for words in self.index for word in words)
 
+        self.university_limit = None
         for row in self.rows:
+            if row['вопрос'].startswith('Сколько вузов и сколько направлений'):
+                self.university_limit = row['ответ']
             if row['тема'] == 'Общежитие' and row['вопрос'].startswith('Сколько стоит проживание'):
-                self.exact['сколько стоит общага'] = row['ответ']
-                self.exact['сколько стоит общежитие'] = row['ответ']
+                for phrase in ('общага', 'общежитие', 'проживание в общежитии',
+                               'проживание в общаге', 'жить в общаге', 'жить в общежитии'):
+                    self.exact['сколько стоит ' + phrase] = row['ответ']
 
     def search(self, query):
         words = keywords(query)
         matches = []
+        special = re.search(r'\bбви\b|без (?:вступительных )?(?:экзамен|испытан)|олимпиад', query)
         for row, terms in zip(self.rows, self.index):
+            if not special and 'без экзаменов' in row['вопрос'].lower():
+                continue
             common = words & terms
             if not common:
                 continue

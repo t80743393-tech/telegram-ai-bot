@@ -6,7 +6,7 @@ from journal import Journal
 if __name__ == '__main__':
     rows = Journal().records()
     with open('runtime/events.csv', 'w', encoding='utf-8-sig', newline='') as f:
-        writer = csv.DictWriter(f, fieldnames=rows[0].keys() if rows else ['case_id','activity','timestamp','category','action'])
+        writer = csv.DictWriter(f, fieldnames=['case_id', 'activity', 'timestamp', 'category', 'action', 'prev_hash', 'hash'])
         writer.writeheader()
         writer.writerows(rows)
     cases, timings = defaultdict(list), defaultdict(list)

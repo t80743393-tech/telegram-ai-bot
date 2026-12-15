@@ -13,15 +13,18 @@ from urllib.request import Request, urlopen
 from agent import Agent
 from config import load_env
 
-OPERATOR = int(os.getenv("OPERATOR_ID") or 0)
+OPERATOR = None
 NETWORK_ERRORS = (OSError, HTTPException, ValueError)
 
 
 def api(method, **params):
     url = f"https://api.telegram.org/bot{os.environ['BOT_TOKEN']}/{method}"
     request = Request(url, json.dumps(params).encode(), {'Content-Type': 'application/json'})
-    with urlopen(request, timeout=35) as response:
-        return json.load(response)['result']
+    with urlopen(request, timeout=25 if method == "getUpdates" else 8) as response:
+        body = json.load(response)
+        if not isinstance(body, dict) or not body.get('ok') or 'result' not in body:
+            raise ValueError('Некорректный ответ Telegram')
+        return body['result']
 
 
 def send(chat, text):
@@ -44,7 +47,12 @@ def forward(user, text, result):
               f"Для ответа используйте /reply {user} текст\n"
               f"Или нажмите «Ответить» на этом сообщении.\n\n{text}")
     try:
-        send(OPERATOR, ticket)
+        if len(ticket) <= 3900:
+            send(OPERATOR, ticket)
+        else:
+            header = ticket.split('\n\n', 1)[0]
+            send(OPERATOR, header + '\n\n' + text[:3500])
+            send(OPERATOR, header + '\n\nПродолжение\n' + text[3500:])
         return 'handed_off', 'Обращение передано оператору. Ожидайте ответа.'
     except NETWORK_ERRORS:
         return 'handoff_failed', 'Не удалось связаться с оператором. Попробуйте позже.'
@@ -67,10 +75,15 @@ def handle(agent, message):
     if chat.get('type') != 'private':
         return
     user = chat['id']
-    text = message.get('text', '')
-    if text == '/start':
-        return send(user, 'Задайте вопрос о поступлении в Бауманку. Для подбора ответа вопрос может быть отправлен внешнему сервису ИИ. Сложные обращения '
-                          'получит оператор. Не отправляйте персональные данные.')
+    text = message.get('text') or ''
+    if text.strip() in ('/start', '/reset', '/report'):
+        text = text.strip()
+    if text in ('/start', '/reset'):
+        agent.reset(user)
+        if text == '/reset':
+            return send(user, 'Контекст очищен. Задайте новый вопрос.')
+        return send(user, 'Задайте вопрос о поступлении в Бауманку. Вопросы обрабатывает локальная модель. Сложные обращения '
+                          'получит оператор. Контекст хранится 15 минут. Сброс — /reset. Не отправляйте персональные данные.')
     if text == '/report':
         return send(user, agent.journal.report() if user == OPERATOR else 'Только для оператора.')
     if text.split(maxsplit=1)[:1] == ['/reply']:
@@ -97,11 +110,13 @@ def handle(agent, message):
                 return operator_reply(int(ticket[1]), text)
         return send(user, 'Нажмите «Ответить» на карточке обращения или используйте /reply CHAT_ID текст.')
 
-    result = agent.answer(text)
+    result = agent.answer(text, chat=user)
     reply = result['text']
-    action = {'faq': 'answered', 'web': 'answered', 'model_error': 'fallback'}.get(result['category'], 'refused')
+    action = {'clarify': 'answered', 'faq': 'answered', 'web': 'answered', 'model_error': 'fallback'}.get(result['category'], 'refused')
     if result['handoff']:
-        action, reply = forward(user, text, result)
+        action, reply = forward(user, result['question'], result)
+        if result['question'] != text and user == OPERATOR:
+            reply += '\n\nВопрос с уточнениями:\n' + result['question']
     try:
         if result['category'] == 'faq':
             send_faq(user, reply)
@@ -119,18 +134,23 @@ def process(agent, message):
         handle(agent, message)
     except Exception as error:
         print('Ошибка обработки сообщения', type(error).__name__)
+        chat = message.get('chat', {})
+        if chat.get('type') == 'private' and chat.get('id'):
+            try:
+                send(chat['id'], 'Обработка прервана. Попробуйте позже.')
+            except NETWORK_ERRORS:
+                print('Не удалось отправить запасное сообщение.')
 
 
 def main():
     global OPERATOR
     load_env()
-    OPERATOR = int(os.getenv("OPERATOR_ID") or 0)
-    if OPERATOR <= 0:
-        raise SystemExit("Укажите числовой OPERATOR_ID в .env")
-    if os.getenv('BOT_TOKEN') in (None, '', 'PASTE_YOUR_TELEGRAM_BOT_TOKEN_HERE'):
-        raise SystemExit('Укажите токен от @BotFather в файле .env')
-    if not (os.getenv('NEURALGATE_API_KEY') or os.getenv('HACKCLUB_API_KEY')):
-        print('Ключ API отсутствует. Доступны точные ответы из базы.')
+    token = os.getenv('BOT_TOKEN', '')
+    if not re.fullmatch(r'[0-9]+:[A-Za-z0-9_-]+', token):
+        raise SystemExit('Проверьте BOT_TOKEN в .env')
+    if not re.fullmatch(r'[1-9][0-9]{0,18}', os.getenv('OPERATOR_ID', '')):
+        raise SystemExit('Укажите числовой OPERATOR_ID в .env')
+    OPERATOR = int(os.environ['OPERATOR_ID'])
     with ThreadPoolExecutor(max_workers=2) as workers:
         poll(Agent(), workers)
 
@@ -150,7 +170,14 @@ def connection_error(error):
     return 'Ошибка подключения к Telegram.'
 
 
+def process_after(previous, agent, message):
+    if previous:
+        previous.exception()  # Дожидаемся завершения предыдущего сообщения чата.
+    process(agent, message)
+
+
 def poll(agent, workers):
+    pending = {}
     offset = 0
     connected = False
     print('Подключение к Telegram. Для остановки нажмите Ctrl+C.')
@@ -163,7 +190,10 @@ def poll(agent, workers):
                 connected = True
             for update in updates:
                 offset = update['update_id'] + 1
-                workers.submit(process, agent, update.get('message', {}))
+                message = update.get('message', {})
+                chat = message.get('chat', {}).get('id')
+                pending = {key: job for key, job in pending.items() if not job.done()}
+                pending[chat] = workers.submit(process_after, pending.get(chat), agent, message)
         except HTTPError as error:
             connected = False
             if error.code in (401, 404):
